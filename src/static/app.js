@@ -2,7 +2,39 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitiesList = document.getElementById("activities-list");
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
+  const signupContainer = document.getElementById("signup-container");
   const messageDiv = document.getElementById("message");
+  const adminLoginButton = document.getElementById("admin-login-button");
+  const adminLogoutButton = document.getElementById("admin-logout-button");
+  const loginDialog = document.getElementById("login-dialog");
+  const loginForm = document.getElementById("login-form");
+  const loginMessageDiv = document.getElementById("login-message");
+  const teacherUsernameInput = document.getElementById("teacher-username");
+  const teacherPasswordInput = document.getElementById("teacher-password");
+  let adminAuthorization = null;
+  let teacherUsername = null;
+
+  function updateAdminControls() {
+    const loggedIn = teacherUsername !== null;
+    signupContainer.hidden = !loggedIn;
+    adminLoginButton.hidden = loggedIn;
+    adminLogoutButton.hidden = !loggedIn;
+    if (loggedIn) {
+      adminLogoutButton.textContent = `Log out (${teacherUsername})`;
+    }
+  }
+
+  function showMessage(message, type) {
+    messageDiv.textContent = message;
+    messageDiv.className = `message ${type}`;
+    messageDiv.classList.remove("hidden");
+    setTimeout(() => messageDiv.classList.add("hidden"), 5000);
+  }
+
+  function showLoginMessage(message) {
+    loginMessageDiv.textContent = message;
+    loginMessageDiv.className = "message error";
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -12,6 +44,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.replaceChildren(new Option("-- Select an activity --", ""));
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
@@ -29,8 +62,11 @@ document.addEventListener("DOMContentLoaded", () => {
               <ul class="participants-list">
                 ${details.participants
                   .map(
-                    (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                    (email) => `<li><span class="participant-email">${email}</span>${
+                      teacherUsername
+                        ? `<button class="delete-btn" data-activity="${name}" data-email="${email}" aria-label="Unregister ${email}">❌</button>`
+                        : ""
+                    }</li>`
                   )
                   .join("")}
               </ul>
@@ -57,7 +93,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       // Add event listeners to delete buttons
-      document.querySelectorAll(".delete-btn").forEach((button) => {
+      activitiesList.querySelectorAll(".delete-btn").forEach((button) => {
         button.addEventListener("click", handleUnregister);
       });
     } catch (error) {
@@ -80,35 +116,80 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/unregister?email=${encodeURIComponent(email)}`,
         {
           method: "DELETE",
+          headers: { Authorization: adminAuthorization },
         }
       );
 
       const result = await response.json();
 
       if (response.ok) {
-        messageDiv.textContent = result.message;
-        messageDiv.className = "success";
+        showMessage(result.message, "success");
 
         // Refresh activities list to show updated participants
         fetchActivities();
       } else {
-        messageDiv.textContent = result.detail || "An error occurred";
-        messageDiv.className = "error";
+        showMessage(result.detail || "An error occurred", "error");
       }
-
-      messageDiv.classList.remove("hidden");
-
-      // Hide message after 5 seconds
-      setTimeout(() => {
-        messageDiv.classList.add("hidden");
-      }, 5000);
     } catch (error) {
-      messageDiv.textContent = "Failed to unregister. Please try again.";
-      messageDiv.className = "error";
-      messageDiv.classList.remove("hidden");
+      showMessage("Failed to unregister. Please try again.", "error");
       console.error("Error unregistering:", error);
     }
   }
+
+  adminLoginButton.addEventListener("click", () => {
+    loginMessageDiv.className = "hidden";
+    loginDialog.showModal();
+  });
+  document.getElementById("cancel-login").addEventListener("click", () => {
+    loginDialog.close();
+  });
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    loginMessageDiv.className = "hidden";
+
+    const username = teacherUsernameInput.value.trim();
+    const password = teacherPasswordInput.value;
+    const encodedCredentials = new TextEncoder().encode(`${username}:${password}`);
+    const binaryCredentials = Array.from(encodedCredentials, (byte) =>
+      String.fromCharCode(byte)
+    ).join("");
+    const authorization = `Basic ${btoa(binaryCredentials)}`;
+
+    try {
+      const response = await fetch("/admin/login", {
+        method: "POST",
+        headers: { Authorization: authorization },
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        showLoginMessage(result.detail || "Unable to log in.");
+        return;
+      }
+
+      adminAuthorization = authorization;
+      teacherUsername = result.username;
+      teacherPasswordInput.value = "";
+      loginDialog.close();
+      updateAdminControls();
+      showMessage(`Logged in as ${teacherUsername}.`, "success");
+      fetchActivities();
+    } catch (error) {
+      showLoginMessage("Failed to log in. Please try again.");
+      console.error("Error logging in:", error);
+    }
+  });
+
+  adminLogoutButton.addEventListener("click", () => {
+    adminAuthorization = null;
+    teacherUsername = null;
+    signupForm.reset();
+    loginForm.reset();
+    loginMessageDiv.className = "hidden";
+    updateAdminControls();
+    fetchActivities();
+    showMessage("You have been logged out.", "success");
+  });
 
   // Handle form submission
   signupForm.addEventListener("submit", async (event) => {
@@ -124,37 +205,28 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/signup?email=${encodeURIComponent(email)}`,
         {
           method: "POST",
+          headers: { Authorization: adminAuthorization },
         }
       );
 
       const result = await response.json();
 
       if (response.ok) {
-        messageDiv.textContent = result.message;
-        messageDiv.className = "success";
+        showMessage(result.message, "success");
         signupForm.reset();
 
         // Refresh activities list to show updated participants
         fetchActivities();
       } else {
-        messageDiv.textContent = result.detail || "An error occurred";
-        messageDiv.className = "error";
+        showMessage(result.detail || "An error occurred", "error");
       }
-
-      messageDiv.classList.remove("hidden");
-
-      // Hide message after 5 seconds
-      setTimeout(() => {
-        messageDiv.classList.add("hidden");
-      }, 5000);
     } catch (error) {
-      messageDiv.textContent = "Failed to sign up. Please try again.";
-      messageDiv.className = "error";
-      messageDiv.classList.remove("hidden");
+      showMessage("Failed to sign up. Please try again.", "error");
       console.error("Error signing up:", error);
     }
   });
 
   // Initialize app
+  updateAdminControls();
   fetchActivities();
 });
