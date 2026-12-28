@@ -5,11 +5,16 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
+import hmac
 import os
 from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from .admin_auth import hash_password, load_teacher_accounts
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
@@ -18,6 +23,10 @@ app = FastAPI(title="Mergington High School API",
 current_dir = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=os.path.join(Path(__file__).parent,
           "static")), name="static")
+
+teacher_accounts_path = current_dir / "teacher_accounts.json"
+teacher_accounts = load_teacher_accounts(teacher_accounts_path)
+basic_auth = HTTPBasic(auto_error=False)
 
 # In-memory activity database
 activities = {
@@ -88,8 +97,36 @@ def get_activities():
     return activities
 
 
+def require_teacher(
+    credentials: HTTPBasicCredentials | None = Depends(basic_auth),
+) -> str:
+    if not teacher_accounts:
+        raise HTTPException(
+            status_code=503,
+            detail="No teacher accounts are configured",
+        )
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Teacher login required")
+
+    account = teacher_accounts.get(credentials.username)
+    salt, expected_hash = account if account else (bytes(16), bytes(32))
+    supplied_hash = hash_password(credentials.password, salt)
+    if account is None or not hmac.compare_digest(supplied_hash, expected_hash):
+        raise HTTPException(status_code=401, detail="Invalid teacher credentials")
+    return credentials.username
+
+
+@app.post("/admin/login")
+def login(username: str = Depends(require_teacher)):
+    return {"username": username}
+
+
 @app.post("/activities/{activity_name}/signup")
-def signup_for_activity(activity_name: str, email: str):
+def signup_for_activity(
+    activity_name: str,
+    email: str,
+    _: str = Depends(require_teacher),
+):
     """Sign up a student for an activity"""
     # Validate activity exists
     if activity_name not in activities:
@@ -111,7 +148,11 @@ def signup_for_activity(activity_name: str, email: str):
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
+def unregister_from_activity(
+    activity_name: str,
+    email: str,
+    _: str = Depends(require_teacher),
+):
     """Unregister a student from an activity"""
     # Validate activity exists
     if activity_name not in activities:

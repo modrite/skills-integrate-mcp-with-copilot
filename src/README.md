@@ -5,7 +5,21 @@ A super simple FastAPI application that allows students to view and sign up for 
 ## Features
 
 - View all available extracurricular activities
-- Sign up for activities
+- Teacher login to register and unregister students
+
+## Teacher accounts
+
+Create a teacher account before starting the application:
+
+```
+python src/create_teacher_account.py
+```
+
+The command prompts for a username and password, then stores only a salted
+PBKDF2 password hash in `src/teacher_accounts.json`. This local file is ignored
+by Git. Run the command again to add another teacher account. Use HTTPS when
+deploying the application so Basic Authentication credentials are protected in
+transit. Teachers remain logged in only until they close or refresh the page.
 
 ## Getting Started
 
@@ -18,7 +32,7 @@ A super simple FastAPI application that allows students to view and sign up for 
 2. Run the application:
 
    ```
-   python app.py
+   uvicorn src.app:app --reload
    ```
 
 3. Open your browser and go to:
@@ -30,7 +44,9 @@ A super simple FastAPI application that allows students to view and sign up for 
 | Method | Endpoint                                                          | Description                                                         |
 | ------ | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
 | GET    | `/activities`                                                     | Get all activities with their details and current participant count |
-| POST   | `/activities/{activity_name}/signup?email=student@mergington.edu` | Sign up for an activity                                             |
+| POST   | `/admin/login`                                                     | Validate teacher credentials                                        |
+| POST   | `/activities/{activity_name}/signup?email=student@mergington.edu` | Teacher-only student registration                                   |
+| DELETE | `/activities/{activity_name}/unregister?email=student@mergington.edu` | Teacher-only student removal                                     |
 
 ## Data Model
 
